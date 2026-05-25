@@ -1,10 +1,11 @@
-# Instalar
+# =========================================================
+# Instalar:
 # pip install pyqt5 psutil matplotlib pandas openpyxl
 # =========================================================
 
 import sys
-import psutil
 import time
+import psutil
 import pandas as pd
 
 from PyQt5.QtWidgets import *
@@ -15,10 +16,22 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 
+# =========================================================
+# CONFIGURACIÓN DE ALERTAS
+# =========================================================
+
+CPU_ALERT_LIMIT = 50.0
+RAM_ALERT_LIMIT = 80.0
+ALERT_COOLDOWN_SECONDS = 10.0
+
+
+# =========================================================
+# GRAFICA EN VIVO
+# =========================================================
+
 class LiveGraph(FigureCanvas):
 
     def __init__(self, title, color):
-
         self.fig = Figure(figsize=(5, 3), facecolor="#111827")
         self.ax = self.fig.add_subplot(111)
 
@@ -29,14 +42,12 @@ class LiveGraph(FigureCanvas):
         self.data = []
 
         self.ax.set_facecolor("#111827")
-
         self.ax.tick_params(colors="white")
 
         for spine in self.ax.spines.values():
             spine.set_color("#374151")
 
     def update_chart(self, value):
-
         self.data.append(value)
 
         if len(self.data) > 20:
@@ -64,27 +75,29 @@ class LiveGraph(FigureCanvas):
         )
 
         self.ax.set_facecolor("#111827")
-
         self.ax.tick_params(colors="white")
 
         for spine in self.ax.spines.values():
             spine.set_color("#374151")
 
-        self.draw()
+        self.draw_idle()
 
+
+# =========================================================
+# TARJETA DE ESTADISTICA
+# =========================================================
 
 class StatCard(QFrame):
 
     def __init__(self, title, color):
-
         super().__init__()
 
-        self.setStyleSheet(f"""
-            QFrame {{
+        self.setStyleSheet("""
+            QFrame {
                 background-color: #111827;
                 border-radius: 20px;
                 border: 1px solid #1F2937;
-            }}
+            }
         """)
 
         layout = QVBoxLayout()
@@ -108,20 +121,19 @@ class StatCard(QFrame):
         self.setLayout(layout)
 
 
-# MAIN WINDOW
+# =========================================================
+# VENTANA PRINCIPAL
+# =========================================================
 
 class Dashboard(QMainWindow):
 
     def __init__(self):
-
         super().__init__()
 
         self.setWindowTitle("Monitor de Procesos")
         self.resize(1600, 900)
 
-
         self.setStyleSheet("""
-
             QMainWindow {
                 background-color: #0B1120;
             }
@@ -132,7 +144,6 @@ class Dashboard(QMainWindow):
             }
 
             QPushButton {
-
                 background-color: #7C3AED;
                 color: white;
                 border-radius: 12px;
@@ -146,7 +157,6 @@ class Dashboard(QMainWindow):
             }
 
             QLineEdit {
-
                 background-color: #111827;
                 border: 1px solid #374151;
                 border-radius: 10px;
@@ -156,7 +166,6 @@ class Dashboard(QMainWindow):
             }
 
             QTableWidget {
-
                 background-color: #111827;
                 border-radius: 15px;
                 color: white;
@@ -165,23 +174,29 @@ class Dashboard(QMainWindow):
             }
 
             QHeaderView::section {
-
                 background-color: #1E293B;
                 color: white;
                 padding: 10px;
                 border: none;
                 font-weight: bold;
             }
-
         """)
 
+        # =========================================================
+        # VARIABLES DE ALERTAS
+        # =========================================================
+
+        self.alert_history = {}
+        self.alert_is_open = False
+
+        # =========================================================
+        # LAYOUT PRINCIPAL
+        # =========================================================
 
         central = QWidget()
         self.setCentralWidget(central)
 
         main_layout = QVBoxLayout()
-
-
 
         title = QLabel("Dashboard")
         title.setStyleSheet("""
@@ -194,6 +209,7 @@ class Dashboard(QMainWindow):
 
         # =========================================================
         # TARJETAS
+        # =========================================================
 
         cards_layout = QHBoxLayout()
 
@@ -211,23 +227,13 @@ class Dashboard(QMainWindow):
 
         # =========================================================
         # GRAFICAS
+        # =========================================================
 
         graph_layout = QHBoxLayout()
 
-        self.cpu_graph = LiveGraph(
-            "Uso CPU",
-            "#8B5CF6"
-        )
-
-        self.ram_graph = LiveGraph(
-            "Uso RAM",
-            "#3B82F6"
-        )
-
-        self.net_graph = LiveGraph(
-            "Red",
-            "#06B6D4"
-        )
+        self.cpu_graph = LiveGraph("Uso CPU", "#8B5CF6")
+        self.ram_graph = LiveGraph("Uso RAM", "#3B82F6")
+        self.net_graph = LiveGraph("Red KB/s", "#06B6D4")
 
         graph_layout.addWidget(self.cpu_graph)
         graph_layout.addWidget(self.ram_graph)
@@ -235,16 +241,28 @@ class Dashboard(QMainWindow):
 
         main_layout.addLayout(graph_layout)
 
+        # =========================================================
+        # BUSCADOR
+        # =========================================================
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar proceso...")
-        self.search.textChanged.connect(self.update_processes)
 
         main_layout.addWidget(self.search)
 
+        self.search_timer = QTimer()
+        self.search_timer.setSingleShot(True)
+        self.search_timer.timeout.connect(self.update_processes)
+
+        self.search.textChanged.connect(
+            lambda: self.search_timer.start(400)
+        )
+
+        # =========================================================
+        # TABLA
+        # =========================================================
 
         self.table = QTableWidget()
-
         self.table.setColumnCount(5)
 
         self.table.setHorizontalHeaderLabels([
@@ -255,11 +273,15 @@ class Dashboard(QMainWindow):
             "Estado"
         ])
 
-        self.table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch
-        )
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
 
         main_layout.addWidget(self.table)
+
+        # =========================================================
+        # BOTONES
+        # =========================================================
 
         button_layout = QHBoxLayout()
 
@@ -276,47 +298,57 @@ class Dashboard(QMainWindow):
 
         central.setLayout(main_layout)
 
-        # RED
+        # =========================================================
+        # VARIABLES PARA RED
+        # =========================================================
 
         self.last_net = psutil.net_io_counters()
         self.last_time = time.time()
 
-        # TIMER
+        self.current_download_speed = 0
+        self.current_upload_speed = 0
 
-        self.timer = QTimer()
+        # =========================================================
+        # TIMERS OPTIMIZADOS
+        # =========================================================
 
-        self.timer.timeout.connect(
-            self.refresh_dashboard
-        )
+        self.dashboard_timer = QTimer()
+        self.dashboard_timer.timeout.connect(self.refresh_dashboard)
+        self.dashboard_timer.start(2000)
 
-        self.timer.start(2000)
+        self.process_timer = QTimer()
+        self.process_timer.timeout.connect(self.update_processes)
+        self.process_timer.start(5000)
 
         self.refresh_dashboard()
+        self.update_processes()
 
-    # REFRESH
+    # =========================================================
+    # REFRESH GENERAL
+    # =========================================================
 
     def refresh_dashboard(self):
-
         self.update_cards()
-        self.update_processes()
         self.update_graphs()
 
+    # =========================================================
     # TARJETAS
+    # =========================================================
 
     def update_cards(self):
-
-        cpu = psutil.cpu_percent()
+        cpu = psutil.cpu_percent(interval=None)
         ram = psutil.virtual_memory().percent
 
-        self.cpu_card.value.setText(f"{cpu}%")
-        self.ram_card.value.setText(f"{ram}%")
-
-        # RED
+        self.cpu_card.value.setText(f"{cpu:.1f}%")
+        self.ram_card.value.setText(f"{ram:.1f}%")
 
         current_net = psutil.net_io_counters()
         current_time = time.time()
 
         elapsed = current_time - self.last_time
+
+        if elapsed <= 0:
+            elapsed = 1
 
         down = (
             current_net.bytes_recv -
@@ -328,120 +360,232 @@ class Dashboard(QMainWindow):
             self.last_net.bytes_sent
         ) / elapsed / 1024
 
-        self.download_card.value.setText(
-            f"{down:.1f} KB/s"
-        )
+        self.current_download_speed = down
+        self.current_upload_speed = up
 
-        self.upload_card.value.setText(
-            f"{up:.1f} KB/s"
-        )
+        self.download_card.value.setText(f"{down:.1f} KB/s")
+        self.upload_card.value.setText(f"{up:.1f} KB/s")
 
         self.last_net = current_net
         self.last_time = current_time
 
+    # =========================================================
     # PROCESOS
+    # =========================================================
 
     def update_processes(self):
-
-        search_text = self.search.text().lower()
+        search_text = self.search.text().lower().strip()
 
         processes = []
 
         for proc in psutil.process_iter([
-            'pid',
-            'name',
-            'cpu_percent',
-            'memory_percent',
-            'status'
+            "pid",
+            "name",
+            "cpu_percent",
+            "memory_percent",
+            "status"
         ]):
 
             try:
-
-                name = proc.info['name']
+                pid = proc.info.get("pid")
+                name = proc.info.get("name") or ""
+                cpu_percent = float(proc.info.get("cpu_percent") or 0)
+                ram_percent = float(proc.info.get("memory_percent") or 0)
+                status = proc.info.get("status") or ""
 
                 if search_text in name.lower():
-
                     processes.append([
-                        proc.info['pid'],
+                        pid,
                         name,
-                        proc.info['cpu_percent'],
-                        round(proc.info['memory_percent'], 2),
-                        proc.info['status']
+                        cpu_percent,
+                        ram_percent,
+                        status
                     ])
 
-            except:
-                pass
+            except (
+                psutil.NoSuchProcess,
+                psutil.AccessDenied,
+                psutil.ZombieProcess
+            ):
+                continue
 
+            except Exception:
+                continue
+
+        processes.sort(
+            key=lambda x: float(x[2] or 0),
+            reverse=True
+        )
+
+        self.check_process_alerts(processes)
+
+        self.table.setUpdatesEnabled(False)
         self.table.setRowCount(len(processes))
 
         for row, process in enumerate(processes):
 
             for col, value in enumerate(process):
 
-                item = QTableWidgetItem(str(value))
+                if col == 2:
+                    display_value = f"{float(value):.1f}%"
+                elif col == 3:
+                    display_value = f"{float(value):.2f}%"
+                else:
+                    display_value = str(value)
+
+                item = QTableWidgetItem(display_value)
 
                 if col == 2:
+                    cpu = float(value or 0)
 
-                    cpu = float(value)
-
-                    if cpu > 50:
-                        item.setForeground(
-                            QColor("#EF4444")
-                        )
+                    if cpu >= CPU_ALERT_LIMIT:
+                        item.setForeground(QColor("#EF4444"))
                     else:
-                        item.setForeground(
-                            QColor("#8B5CF6")
-                        )
+                        item.setForeground(QColor("#8B5CF6"))
 
-                if col == 3:
+                elif col == 3:
+                    ram = float(value or 0)
 
-                    item.setForeground(
-                        QColor("#3B82F6")
+                    if ram >= RAM_ALERT_LIMIT:
+                        item.setForeground(QColor("#EF4444"))
+                    else:
+                        item.setForeground(QColor("#3B82F6"))
+
+                else:
+                    item.setForeground(QColor("white"))
+
+                self.table.setItem(row, col, item)
+
+        self.table.setUpdatesEnabled(True)
+
+    # =========================================================
+    # ALERTAS DE PROCESOS
+    # =========================================================
+
+    def check_process_alerts(self, processes):
+        current_time = time.time()
+        alert_messages = []
+
+        for process in processes:
+            pid = process[0]
+            name = process[1]
+            cpu = float(process[2] or 0)
+            ram = float(process[3] or 0)
+
+            cpu_alert_key = f"cpu_{pid}"
+            ram_alert_key = f"ram_{pid}"
+
+            last_cpu_alert = self.alert_history.get(cpu_alert_key, 0)
+            last_ram_alert = self.alert_history.get(ram_alert_key, 0)
+
+            if cpu >= CPU_ALERT_LIMIT:
+                if current_time - last_cpu_alert >= ALERT_COOLDOWN_SECONDS:
+                    alert_messages.append(
+                        f"CPU alto: {name} | PID {pid} | {cpu:.1f}%"
                     )
+                    self.alert_history[cpu_alert_key] = current_time
 
-                self.table.setItem(
-                    row,
-                    col,
-                    item
-                )
+            if ram >= RAM_ALERT_LIMIT:
+                if current_time - last_ram_alert >= ALERT_COOLDOWN_SECONDS:
+                    alert_messages.append(
+                        f"RAM alta: {name} | PID {pid} | {ram:.2f}%"
+                    )
+                    self.alert_history[ram_alert_key] = current_time
 
+        if alert_messages:
+            self.show_resource_alert(alert_messages)
+
+    def show_resource_alert(self, alert_messages):
+        if self.alert_is_open:
+            return
+
+        self.alert_is_open = True
+
+        message = "\n".join(alert_messages[:10])
+
+        if len(alert_messages) > 10:
+            message += f"\n\nY {len(alert_messages) - 10} alertas más..."
+
+        msg_box = QMessageBox(self)
+        msg_box.setIcon(QMessageBox.Warning)
+        msg_box.setWindowTitle("Alerta de consumo alto")
+        msg_box.setText(message)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+
+        msg_box.setStyleSheet("""
+            QMessageBox {
+                background-color: #F9FAFB;
+            }
+
+            QMessageBox QLabel {
+                color: #111827;
+                font-size: 13px;
+                font-family: Segoe UI;
+            }
+
+            QMessageBox QPushButton {
+                background-color: #7C3AED;
+                color: white;
+                border-radius: 8px;
+                padding: 8px 16px;
+                font-size: 13px;
+                font-weight: bold;
+                min-width: 70px;
+            }
+
+            QMessageBox QPushButton:hover {
+                background-color: #8B5CF6;
+            }
+        """)
+
+        msg_box.exec_()
+
+        self.alert_is_open = False
+
+    # =========================================================
     # GRAFICAS
-    def update_graphs(self):
+    # =========================================================
 
-        cpu = psutil.cpu_percent()
+    def update_graphs(self):
+        cpu = psutil.cpu_percent(interval=None)
         ram = psutil.virtual_memory().percent
 
-        current_net = psutil.net_io_counters()
-
-        total = (
-            current_net.bytes_recv +
-            current_net.bytes_sent
-        ) / 1024 / 1024
+        total_net_speed = self.current_download_speed + self.current_upload_speed
 
         self.cpu_graph.update_chart(cpu)
         self.ram_graph.update_chart(ram)
-        self.net_graph.update_chart(total)
+        self.net_graph.update_chart(total_net_speed)
 
+    # =========================================================
+    # FINALIZAR PROCESO
+    # =========================================================
 
     def kill_process(self):
+        selected_row = self.table.currentRow()
 
-        selected = self.table.selectedItems()
-
-        if not selected:
-
+        if selected_row < 0:
             QMessageBox.warning(
                 self,
                 "Error",
                 "Selecciona un proceso"
             )
-
             return
 
-        pid = int(selected[0].text())
+        pid_item = self.table.item(selected_row, 0)
+
+        if not pid_item:
+            QMessageBox.warning(
+                self,
+                "Error",
+                "No se pudo obtener el PID"
+            )
+            return
+
+        pid = int(pid_item.text())
 
         try:
-
-            psutil.Process(pid).terminate()
+            process = psutil.Process(pid)
+            process.terminate()
 
             QMessageBox.information(
                 self,
@@ -452,16 +596,17 @@ class Dashboard(QMainWindow):
             self.update_processes()
 
         except Exception as e:
-
             QMessageBox.critical(
                 self,
                 "Error",
                 str(e)
             )
 
+    # =========================================================
     # EXPORTAR CSV
-    def export_csv(self):
+    # =========================================================
 
+    def export_csv(self):
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Guardar CSV",
@@ -475,27 +620,27 @@ class Dashboard(QMainWindow):
         data = []
 
         for row in range(self.table.rowCount()):
-
             row_data = []
 
             for col in range(self.table.columnCount()):
-
                 item = self.table.item(row, col)
 
                 if item:
                     row_data.append(item.text())
+                else:
+                    row_data.append("")
 
             data.append(row_data)
 
         df = pd.DataFrame(data, columns=[
             "PID",
             "Proceso",
-            "CPU",
-            "RAM",
+            "CPU %",
+            "RAM %",
             "Estado"
         ])
 
-        df.to_csv(path, index=False)
+        df.to_csv(path, index=False, encoding="utf-8-sig")
 
         QMessageBox.information(
             self,
@@ -504,9 +649,14 @@ class Dashboard(QMainWindow):
         )
 
 
-app = QApplication(sys.argv)
+# =========================================================
+# EJECUTAR APP
+# =========================================================
 
-window = Dashboard()
-window.show()
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
 
-sys.exit(app.exec_())
+    window = Dashboard()
+    window.show()
+
+    sys.exit(app.exec_())
